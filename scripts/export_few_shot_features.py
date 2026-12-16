@@ -33,8 +33,10 @@ import hydra
 import numpy as np
 import torch
 
-from omnimouse.modeling.model import HieraFeatureExtractor
-from omnimouse.utils.config_utils import compose_omnimouse_config
+# omnimouse.utils before omnimouse.modeling, as the train entry point imports them: the other order is a
+# circular import (utils -> distributed.utils -> modeling.Model while modeling is half-initialized).
+from omnimouse.utils.config_utils import compose_omnimouse_config  # isort: skip
+from omnimouse.modeling.model import HieraFeatureExtractor  # isort: skip
 
 
 def build_hiera(config) -> HieraFeatureExtractor:
