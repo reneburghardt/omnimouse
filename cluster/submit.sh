@@ -1,10 +1,13 @@
 #!/bin/bash
 # Deploy a pushed commit of this repo to the cluster and submit cluster/train.sbatch (or --sbatch) there.
 #
-# Usage: cluster/submit.sh [--ref BRANCH|COMMIT] [--chain N] [--time LIMIT] [--sbatch FILE] [arguments...]
+# Usage: cluster/submit.sh [--ref BRANCH|COMMIT] [--chain N] [--time LIMIT] [--exclude NODES] [--sbatch FILE]
+#          [arguments...]
 #   --ref    a branch on origin (its tip there) or a commit on some origin branch (default: HEAD)
 #   --chain  submit N copies, each starting once the previous one has ended (a long run resumes itself)
 #   --time   replaces the sbatch script's time limit, e.g. 01:00:00
+#   --exclude keeps every job off these nodes (sbatch --exclude), e.g. ggpu139 or ggpu[139,141]: a node that fails
+#            each job within seconds empties the whole queue
 #   --sbatch the job script (default cluster/train.sbatch, whose arguments are hydra overrides;
 #            cluster/run.sbatch runs a python script: its arguments are the script and the script's)
 #
@@ -32,12 +35,14 @@ UV_SETUP="${UV_SETUP:-}"
 REF=HEAD
 CHAIN=1
 TIME=""
+EXCLUDE=""
 SBATCH_FILE=cluster/train.sbatch
 while [ $# -gt 0 ]; do
   case "$1" in
     --ref) REF="$2"; shift 2 ;;
     --chain) CHAIN="$2"; shift 2 ;;
     --time) TIME="$2"; shift 2 ;;
+    --exclude) EXCLUDE="$2"; shift 2 ;;
     --sbatch) SBATCH_FILE="$2"; shift 2 ;;
     *) break ;;
   esac
@@ -57,8 +62,13 @@ REPO_URL=$(git remote get-url origin)
 
 OVERRIDES=""
 for arg in "$@"; do OVERRIDES+=" $(printf '%q' "$arg")"; done
-TIME_FLAG=""
-[ -n "$TIME" ] && TIME_FLAG="-t $TIME"
+SBATCH_FLAGS=""
+[ -n "$TIME" ] && SBATCH_FLAGS="-t $TIME"
+NODE_LIST_PATTERN='^[][A-Za-z0-9,-]+$'
+if [ -n "$EXCLUDE" ]; then
+  [[ "$EXCLUDE" =~ $NODE_LIST_PATTERN ]] || { echo "Error: --exclude must be a node list such as ggpu139 or ggpu[139,141]" >&2; exit 1; }
+  SBATCH_FLAGS+=" --exclude=$(printf '%q' "$EXCLUDE")"
+fi
 
 REMOTE_SCRIPT=$(cat <<EOF
 set -euo pipefail
@@ -76,7 +86,7 @@ mkdir -p "\$BASE/logs" "\$BASE/slurm"
 cd "\$RUN_DIR"
 DEPENDENCY=""
 for i in \$(seq $CHAIN); do
-  JOB=\$(sbatch --parsable $TIME_FLAG \$DEPENDENCY $(printf '%q' "$SBATCH_FILE") "\$DATA" "\$BASE/logs"$OVERRIDES)
+  JOB=\$(sbatch --parsable $SBATCH_FLAGS \$DEPENDENCY $(printf '%q' "$SBATCH_FILE") "\$DATA" "\$BASE/logs"$OVERRIDES)
   echo "Submitted job \$JOB (\$i of $CHAIN)"
   DEPENDENCY="--dependency=afterany:\$JOB"
 done
