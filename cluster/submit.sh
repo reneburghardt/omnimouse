@@ -1,10 +1,12 @@
 #!/bin/bash
-# Deploy a pushed commit of this repo to the cluster and submit cluster/train.sbatch there.
+# Deploy a pushed commit of this repo to the cluster and submit cluster/train.sbatch (or --sbatch) there.
 #
-# Usage: cluster/submit.sh [--ref BRANCH|COMMIT] [--chain N] [--time LIMIT] [hydra overrides...]
+# Usage: cluster/submit.sh [--ref BRANCH|COMMIT] [--chain N] [--time LIMIT] [--sbatch FILE] [arguments...]
 #   --ref    a branch on origin (its tip there) or a commit on some origin branch (default: HEAD)
 #   --chain  submit N copies, each starting once the previous one has ended (a long run resumes itself)
-#   --time   replaces the sbatch script's 48 h limit, e.g. 01:00:00
+#   --time   replaces the sbatch script's time limit, e.g. 01:00:00
+#   --sbatch the job script (default cluster/train.sbatch, whose arguments are hydra overrides;
+#            cluster/run.sbatch runs a python script: its arguments are the script and the script's)
 #
 # The deployed commit goes to $REMOTE_BASE/runs/<sha> (cloned, `uv sync --frozen` once), logs and
 # checkpoints to $REMOTE_BASE/logs, job output to $REMOTE_BASE/slurm. Settings come from the git-ignored
@@ -17,6 +19,8 @@
 # Example:
 #   cluster/submit.sh --ref few-shot-n8 --time 01:00:00 experiment=few_shot_5M_n8 trainer/logger=wandb \
 #       trainer.max_steps=1000 paths.run_name=few_shot_5M_n8_throughput
+#   cluster/submit.sh --ref few-shot-features --sbatch cluster/run.sbatch scripts/export_few_shot_features.py \
+#       --chunks <file> --hf-repo the-enigma-project/omnimouse-5M --experiment omnimouse_5M --output <file>
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 [ -f cluster/local.env ] && source cluster/local.env
@@ -28,11 +32,13 @@ UV_SETUP="${UV_SETUP:-}"
 REF=HEAD
 CHAIN=1
 TIME=""
+SBATCH_FILE=cluster/train.sbatch
 while [ $# -gt 0 ]; do
   case "$1" in
     --ref) REF="$2"; shift 2 ;;
     --chain) CHAIN="$2"; shift 2 ;;
     --time) TIME="$2"; shift 2 ;;
+    --sbatch) SBATCH_FILE="$2"; shift 2 ;;
     *) break ;;
   esac
 done
@@ -70,7 +76,7 @@ mkdir -p "\$BASE/logs" "\$BASE/slurm"
 cd "\$RUN_DIR"
 DEPENDENCY=""
 for i in \$(seq $CHAIN); do
-  JOB=\$(sbatch --parsable $TIME_FLAG \$DEPENDENCY cluster/train.sbatch "\$DATA" "\$BASE/logs"$OVERRIDES)
+  JOB=\$(sbatch --parsable $TIME_FLAG \$DEPENDENCY $(printf '%q' "$SBATCH_FILE") "\$DATA" "\$BASE/logs"$OVERRIDES)
   echo "Submitted job \$JOB (\$i of $CHAIN)"
   DEPENDENCY="--dependency=afterany:\$JOB"
 done
