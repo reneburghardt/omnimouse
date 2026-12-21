@@ -1,0 +1,54 @@
+# @package _global_
+
+# OmniMouse 5M on the 8 scaling-law sessions (scaling_laws_8), 2 ranks x 4 sessions: the recipe of
+# omnimouse_5M.yaml (same model, optimizer, warmup then constant lr) for a matched-session visual core.
+# Train for trainer.max_steps (1M, as the 8-session scaling run) with the constant lr, then finish with
+# the 10k-step polynomial (power 3) decay to 0 the public checkpoints end with:
+#   phase 1: trainer.max_steps=990000
+#   phase 2: lr_linear_decay_until_step=1000000 lr_linear_decay_poly_power=3
+
+defaults:
+  - /model/masking_strategies: training
+  - _self_
+
+paths:
+  run_name: few_shot_5M_n8
+  experiment_name: few-shot-omnimouse
+
+data:
+  dataset_collection: "scaling_laws_8_rank_2"
+  # Sessions in pretraining_datasets also train on their validation tier
+  # (experiments/pretraining_dataloaders.py). None of the 8 is in scaling_laws_pretraining, so they
+  # train on the train tier only and keep the validation tier for validation.
+  pretraining_datasets: "scaling_laws_pretraining"
+  validation_datasets: "scaling_laws_8"
+  test_datasets: "scaling_laws_8"
+  train_dataset:
+    modality_config:
+      screen:
+        sample_stride: 1
+        valid_condition:
+          - tier: train
+  validation_dataset:
+    modality_config:
+      screen:
+        sample_stride: 60
+        include_blanks: true
+        valid_condition:
+          - tier: validation
+          - tier: oracle
+  dataloader:
+    batch_size: 8
+
+model:
+  num_self_attends_per_block: 6
+  d_model: 256
+  num_heads: 4
+  hiera_stages: [2, 2]
+  local_to_global_ratio: [5, 1]
+
+trainer:
+  max_steps: 1000000
+  # The step budget binds, not epochs (the 8-session scaling run ended at epoch 9, step 1M).
+  max_epochs: 1000
+  ckpt_every_n_steps: 25000
