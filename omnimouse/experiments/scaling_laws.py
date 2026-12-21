@@ -386,7 +386,7 @@ scaling_laws_pretraining.remove(platinum_evaluation_dataset)
 foundation_evaluation_7 = [*validation_5, *sensorium_2022_test_set]
 scaling_laws_8 = [*foundation_evaluation_7, platinum_evaluation_dataset]
 scaling_laws_8_rank_paths = {i: [k] for i, k in enumerate(scaling_laws_8)}
-# The same 8 sessions on 2 ranks, 4 each (distributed.datasets_per_rank).
+# The same 8 sessions on 2 ranks, 4 each: setup_dataloaders gives rank r the sessions under key r.
 scaling_laws_8_rank_2 = {0: scaling_laws_8[:4], 1: scaling_laws_8[4:]}
 
 
